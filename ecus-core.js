@@ -122,7 +122,7 @@
       throw new Error("Solo fotos JPG, PNG o WEBP.");
     if (file.size > 10 * 1024 * 1024)
       throw new Error("La foto original no debe superar 10 MB.");
-  }
+  } /*
   async function encodePhoto(file) {
     assertPhoto(file);
     const bitmap = await createImageBitmap(file);
@@ -149,7 +149,103 @@
     } finally {
       bitmap.close();
     }
+  }*/
+  async function encodePhoto(file) {
+    assertPhoto(file);
+
+    let imagen = null;
+    let urlTemporal = null;
+
+    try {
+      // Intento 1: procesamiento habitual
+      try {
+        if (typeof createImageBitmap === "function") {
+          imagen = await createImageBitmap(file);
+        }
+      } catch (error) {
+        console.warn("Intentando método alternativo.");
+      }
+
+      // Intento 2: compatibilidad con celulares
+      if (!imagen) {
+        urlTemporal = URL.createObjectURL(file);
+
+        imagen = await new Promise((resolve, reject) => {
+          const img = new Image();
+
+          img.onload = () => resolve(img);
+
+          img.onerror = () =>
+            reject(
+              new Error(
+                "No se pudo leer la fotografía. " +
+                  "Intente tomarla nuevamente o seleccionarla desde la galería.",
+              ),
+            );
+
+          img.src = urlTemporal;
+        });
+      }
+
+      const ancho = imagen.naturalWidth || imagen.width;
+      const alto = imagen.naturalHeight || imagen.height;
+
+      if (!ancho || !alto) {
+        throw new Error("La fotografía no es válida.");
+      }
+
+      let lado = 1100;
+      let calidad = 0.8;
+
+      const cv = document.createElement("canvas");
+
+      for (let intento = 0; intento < 4; intento++) {
+        const ratio = Math.min(1, lado / Math.max(ancho, alto));
+
+        cv.width = Math.max(1, Math.round(ancho * ratio));
+        cv.height = Math.max(1, Math.round(alto * ratio));
+
+        const ctx = cv.getContext("2d");
+
+        if (!ctx) {
+          throw new Error("No se pudo procesar la fotografía.");
+        }
+
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, cv.width, cv.height);
+
+        ctx.drawImage(imagen, 0, 0, cv.width, cv.height);
+
+        const dataUrl = cv.toDataURL("image/jpeg", calidad);
+        const base64 = dataUrl.split(",")[1];
+
+        if (
+          dataUrl.startsWith("data:image/jpeg;base64,") &&
+          base64 &&
+          base64.length < 2700000
+        ) {
+          return {
+            p_mime: "image/jpeg",
+            p_base64: base64,
+          };
+        }
+
+        lado = Math.round(lado * 0.78);
+        calidad -= 0.1;
+      }
+
+      throw new Error("No fue posible comprimir la fotografía.");
+    } finally {
+      if (imagen && typeof imagen.close === "function") {
+        imagen.close();
+      }
+
+      if (urlTemporal) {
+        URL.revokeObjectURL(urlTemporal);
+      }
+    }
   }
+
   async function savePhoto({ file, registroId, origen, numero }) {
     const img = await encodePhoto(file);
     return rpc("ecus_subir_foto", {
