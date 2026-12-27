@@ -90,6 +90,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && photoSourceDialog.classList.contains("open"))
     cerrarSelectorFoto();
 });
+/*
 photoInput.addEventListener("change", () => {
   const f = photoInput.files?.[0];
   if (!f) return;
@@ -101,6 +102,49 @@ photoInput.addEventListener("change", () => {
     mostrarMensaje(e.message, true);
   }
 });
+*/
+photoInput.addEventListener("change", async () => {
+  const f = photoInput.files?.[0];
+  if (!f) return;
+
+  const indice = indiceFotoActivo;
+
+  try {
+    ECUS.assertPhoto(f);
+
+    mostrarMensaje("Procesando fotografía...");
+
+    // Leer inmediatamente el archivo original
+    const buffer = await f.arrayBuffer();
+
+    if (buffer.byteLength === 0) {
+      throw new Error("La fotografía está vacía.");
+    }
+
+    // Crear una copia independiente en memoria
+    const copia = new File([buffer], f.name, {
+      type: f.type,
+      lastModified: Date.now(),
+    });
+
+    // Comprobar que se puede procesar
+    await ECUS.encodePhoto(copia);
+
+    fotos[indice] = copia;
+
+    vistaFoto(indice);
+
+    mostrarMensaje(`Fotografía ${indice + 1} cargada correctamente.`);
+  } catch (e) {
+    fotos[indice] = null;
+    vistaFoto(indice);
+
+    mostrarMensaje("Error al leer la fotografía: " + e.message, true);
+  } finally {
+    photoInput.value = "";
+  }
+});
+
 for (const id of [
   "nombre",
   "documento",
